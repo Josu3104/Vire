@@ -18,6 +18,27 @@ export class ProjectsService {
     return this.storageService.generatePresignedUrl(folder, fileName, mimeType);
   }
 
+  private resolveStorageBaseUrl(): string {
+    const endpoint = process.env.S3_PUBLIC_ENDPOINT ||
+      (!process.env.S3_ENDPOINT
+        ? undefined
+        : (process.env.MINIO_HOST
+            ? `http://${process.env.MINIO_HOST}:${process.env.MINIO_PORT || '9000'}`
+            : process.env.S3_ENDPOINT));
+
+    const bucket = process.env.S3_BUCKET || 'vire-storage';
+    const region = process.env.S3_REGION || 'us-east-1';
+
+    // Amazon S3 real (sin endpoint custom): usar el endpoint regional del bucket
+    if (!endpoint) {
+      return region === 'us-east-1'
+        ? `https://${bucket}.s3.amazonaws.com`
+        : `https://${bucket}.s3.${region}.amazonaws.com`;
+    }
+
+    return `${endpoint}/${bucket}`;
+  }
+
   async createProject(
     userId: number,
     data: Prisma.ProjectCreateInput & { 
@@ -25,14 +46,7 @@ export class ProjectsService {
       files?: Array<{filename: string, originalName: string, mimeType: string, size: number, storageKey: string, type: any}>
     }
   ) {
-    let endpoint = process.env.S3_PUBLIC_ENDPOINT;
-    if (!endpoint) {
-      const minioHost = process.env.MINIO_HOST;
-      const minioPort = process.env.MINIO_PORT || '9000';
-      endpoint = minioHost ? `http://${minioHost}:${minioPort}` : 'http://localhost:8333';
-    }
-    const bucket = process.env.S3_BUCKET || 'vire-storage';
-    
+    const storageBaseUrl = this.resolveStorageBaseUrl();
     const { type, abstract, doi, year, journal, coauthors, files, ...projectData } = data;
 
     const project = await this.prisma.project.create({
@@ -60,7 +74,7 @@ export class ProjectsService {
             size: file.size,
             storageProvider: 'minio',
             storageKey: file.storageKey,
-            downloadUrl: `${endpoint}/${bucket}/${file.storageKey}`,
+            downloadUrl: `${storageBaseUrl}/${file.storageKey}`,
             type: file.type,
             scanStatus: 'pending'
           }))
@@ -97,13 +111,7 @@ export class ProjectsService {
     }
 
     const { type, abstract, doi, year, journal, coauthors, files, ...projectData } = data;
-    let endpoint = process.env.S3_PUBLIC_ENDPOINT;
-    if (!endpoint) {
-      const minioHost = process.env.MINIO_HOST;
-      const minioPort = process.env.MINIO_PORT || '9000';
-      endpoint = minioHost ? `http://${minioHost}:${minioPort}` : 'http://localhost:8333';
-    }
-    const bucket = process.env.S3_BUCKET || 'vire-storage';
+    const storageBaseUrl = this.resolveStorageBaseUrl();
 
     let newFilesToScan: string[] = [];
 
@@ -133,7 +141,7 @@ export class ProjectsService {
             size: file.size,
             storageProvider: 'minio',
             storageKey: file.storageKey,
-            downloadUrl: `${endpoint}/${bucket}/${file.storageKey}`,
+            downloadUrl: `${storageBaseUrl}/${file.storageKey}`,
             type: file.type,
             scanStatus: 'pending'
           }))
